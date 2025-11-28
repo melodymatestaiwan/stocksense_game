@@ -1,0 +1,1110 @@
+
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>台股盤感訓練 (AI 投顧版)</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Plotly.js for Charts -->
+    <script src="https://cdn.plot.ly/plotly-2.27.0.min.js"></script>
+    <!-- Font Awesome for Icons -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <!-- Marked -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    
+    <style>
+        html, body {
+            height: 100%;
+            width: 100%;
+            margin: 0;
+            padding: 0;
+            overflow: hidden; /* 防止捲軸出現 */
+            background-color: #0f172a; 
+            color: #e2e8f0;
+            font-family: 'Noto Sans TC', sans-serif;
+        }
+        
+        /* 強制樣式：確保按鈕一定是按鈕的樣子 */
+        .btn-hardcoded {
+            cursor: pointer;
+            border: none;
+            color: white;
+            font-weight: bold;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            transition: all 0.2s;
+            user-select: none;
+        }
+        .btn-hardcoded:active {
+            opacity: 0.8;
+            transform: scale(0.98);
+        }
+        
+        .btn-load {
+            background-color: #2563eb; 
+            padding: 6px 12px;
+            border-top-right-radius: 4px;
+            border-bottom-right-radius: 4px;
+            font-size: 12px;
+        }
+        
+        .btn-reset {
+            background-color: #334155; 
+            padding: 6px 12px;
+            border-radius: 4px;
+            font-size: 12px;
+            color: #cbd5e1;
+        }
+
+        .btn-game-long { background-color: #dc2626; } 
+        .btn-game-short { background-color: #16a34a; } 
+        .btn-game-pass { background-color: #475569; } 
+        .btn-game-ai { 
+            background: linear-gradient(135deg, #7e22ce, #a855f7); 
+            border: 1px solid rgba(168, 85, 247, 0.5);
+        }
+
+        /* Mode Selection Buttons */
+        .btn-mode-training {
+            background: linear-gradient(to right, #3b82f6, #2563eb);
+        }
+        .btn-mode-challenge {
+            background: linear-gradient(to right, #eab308, #ca8a04);
+        }
+
+        /* Chart container forced full size */
+        #mainChart {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+        }
+        
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #1e293b; }
+        ::-webkit-scrollbar-thumb { background: #475569; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #64748b; }
+
+        .metric-card {
+            background: rgba(30, 41, 59, 0.7);
+            border: 1px solid #334155;
+            backdrop-filter: blur(4px);
+        }
+        
+        .loading-overlay {
+            position: fixed;
+            top: 0; left: 0; right: 0; bottom: 0;
+            background: rgba(15, 23, 42, 0.95);
+            z-index: 9999;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex-direction: column;
+        }
+        
+        /* Range Slider Styling */
+        input[type=range] {
+            -webkit-appearance: none;
+            width: 100%;
+            background: transparent;
+        }
+        input[type=range]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            height: 20px;
+            width: 20px;
+            border-radius: 50%;
+            background: #3b82f6;
+            cursor: pointer;
+            margin-top: -8px;
+            box-shadow: 0 0 10px rgba(59, 130, 246, 0.5);
+        }
+        input[type=range]::-webkit-slider-runnable-track {
+            width: 100%;
+            height: 4px;
+            cursor: pointer;
+            background: #475569;
+            border-radius: 2px;
+        }
+        
+        .prose strong { color: #fbbf24; }
+        .prose p { margin-bottom: 0.5rem; }
+        .prose ul { list-style-type: disc; padding-left: 1.2rem; margin-bottom: 0.5rem; }
+    </style>
+</head>
+<body class="flex flex-col h-screen w-screen overflow-hidden">
+
+    <!-- Loading Screen -->
+    <div id="loadingScreen" class="loading-overlay hidden">
+        <div class="text-4xl text-blue-500 mb-4"><i class="fa-solid fa-circle-notch fa-spin"></i></div>
+        <div class="text-white text-xl font-bold" id="loadingText">載入中...</div>
+    </div>
+
+    <!-- Header & Stats -->
+    <header class="bg-slate-800 border-b border-slate-700 p-3 shadow-lg shrink-0 relative" style="z-index: 1000;">
+        <div class="max-w-7xl mx-auto flex flex-wrap justify-between items-center gap-4">
+            
+            <!-- Logo & Stock Input -->
+            <div class="flex items-center gap-3">
+                <div class="bg-blue-600 p-2 rounded-lg shrink-0">
+                    <i class="fa-solid fa-chart-line text-white"></i>
+                </div>
+                <div class="flex flex-col">
+                    <h1 class="font-bold text-lg text-white hidden md:block">台股盤感訓練</h1>
+                    <div class="flex flex-wrap items-center gap-2 mt-1">
+                        <!-- Stock Symbol Input -->
+                        <div class="flex items-center">
+                            <input type="text" id="stockSymbolInput" value="2330" class="bg-slate-700 border border-slate-600 text-white text-xs rounded-l px-2 py-1.5 w-16 text-center focus:outline-none focus:border-blue-500" placeholder="代號">
+                            <button onclick="window.safeLoadRealData()" class="btn-hardcoded btn-load">
+                                載入
+                            </button>
+                        </div>
+                        
+                        <!-- Leverage Input -->
+                        <div class="flex items-center bg-slate-700 rounded border border-slate-600 px-1 ml-1" title="設定槓桿倍數">
+                            <span class="text-[10px] text-slate-400 mr-1">x</span>
+                            <input type="number" id="leverageInput" value="1" min="1" max="50" step="0.1" class="bg-transparent text-yellow-400 text-xs w-10 text-center focus:outline-none font-bold">
+                        </div>
+                    </div>
+                </div>
+                <div class="flex flex-col items-start ml-2">
+                    <div class="text-sm font-bold text-slate-200" id="stockName">--</div>
+                    <div class="flex gap-1">
+                        <span id="dataSourceBadge" class="text-[10px] px-2 py-0.5 rounded bg-slate-700 text-slate-400 border border-slate-600 mt-0.5">載入中...</span>
+                        <span id="gameModeBadge" class="hidden text-[10px] px-2 py-0.5 rounded bg-yellow-600 text-white border border-yellow-500 mt-0.5">挑戰模式</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Stats Cards -->
+            <div class="flex gap-2 text-sm flex-wrap justify-center">
+                <div class="metric-card px-3 py-1 rounded-lg">
+                    <div class="text-[10px] text-slate-400">總資產</div>
+                    <div class="font-mono font-bold text-yellow-400 text-sm md:text-base" id="totalAssets">1,000,000</div>
+                </div>
+                <div class="metric-card px-3 py-1 rounded-lg hidden sm:block">
+                    <div class="text-[10px] text-slate-400" id="roiLabel">報酬率</div>
+                    <div class="font-mono font-bold text-white text-sm md:text-base" id="roi">0.00%</div>
+                </div>
+                <div class="metric-card px-3 py-1 rounded-lg">
+                    <div class="text-[10px] text-slate-400">連勝</div>
+                    <div class="font-mono font-bold text-slate-400 text-sm md:text-base" id="streakDisplay">--</div>
+                </div>
+                <div class="metric-card px-3 py-1 rounded-lg">
+                    <div class="text-[10px] text-slate-400" id="counterLabel">剩餘</div>
+                    <div class="font-mono font-bold text-blue-300 text-sm md:text-base" id="daysLeft">--</div>
+                </div>
+            </div>
+            
+            <button onclick="window.safeResetGame()" class="btn-hardcoded btn-reset">
+                <i class="fa-solid fa-rotate-right mr-1"></i> 重開
+            </button>
+        </div>
+    </header>
+
+    <!-- Main Content Area -->
+    <main class="flex-1 relative w-full bg-slate-900 overflow-hidden">
+        <!-- Chart Area: Absolute fill without flexbox interference -->
+        <div id="mainChart"></div>
+
+        <!-- Initial Placeholder Text (Hidden when chart loads) -->
+        <div id="chartPlaceholder" class="absolute inset-0 flex items-center justify-center text-slate-500 pointer-events-none">
+            載入圖表中...
+        </div>
+
+        <!-- Feedback Overlay -->
+        <div id="feedbackOverlay" class="absolute top-1/2 left-1/2 transform -translate-x-1/2 -translate-y-1/2 hidden pointer-events-none z-50 text-center w-full">
+            <div class="text-6xl font-black drop-shadow-lg animate-bounce" id="feedbackText"></div>
+            <div class="text-xl font-bold text-white mt-2 drop-shadow-md" id="leverageFeedbackText"></div>
+        </div>
+
+        <!-- Date Selection Modal (Fixed) -->
+        <div id="dateSelectModal" class="fixed inset-0 bg-slate-900/95 z-[200] flex items-center justify-center p-4 backdrop-blur-sm hidden">
+            <div class="bg-slate-800 border border-slate-600 p-8 rounded-2xl shadow-2xl max-w-lg w-full text-center relative">
+                <h2 class="text-2xl font-bold text-white mb-2">選擇訓練區間</h2>
+                <div class="text-slate-400 mb-6 text-sm">請拖動滑桿選擇您想挑戰的歷史起點</div>
+                
+                <div class="mb-8">
+                    <div class="flex justify-between text-xs text-slate-500 mb-2 font-mono">
+                        <span id="dateRangeMin">--</span>
+                        <span id="dateRangeMax">--</span>
+                    </div>
+                    
+                    <input type="range" id="startDateSlider" class="w-full h-2 bg-slate-700 rounded-lg appearance-none cursor-pointer" oninput="window.updateDateLabel()">
+                    
+                    <div class="mt-4 bg-slate-700/50 p-4 rounded-lg border border-slate-600">
+                        <div class="text-xs text-slate-400 mb-1">預覽選定區間 (約250天)</div>
+                        <div class="flex items-center justify-center gap-3 text-lg font-bold font-mono">
+                            <span class="text-blue-400" id="previewStartDate">--</span>
+                            <i class="fa-solid fa-arrow-right text-slate-500 text-sm"></i>
+                            <span class="text-yellow-400" id="previewEndDate">--</span>
+                        </div>
+                    </div>
+                </div>
+
+                <button onclick="window.confirmDateSelection()" class="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-xl shadow-lg transition transform hover:-translate-y-0.5 btn-hardcoded">
+                    確認區間 <i class="fa-solid fa-check ml-1"></i>
+                </button>
+            </div>
+        </div>
+
+        <!-- Mode Selection Modal (Fixed) -->
+        <div id="modeSelectModal" class="fixed inset-0 bg-slate-900/95 z-[190] flex items-center justify-center p-4 backdrop-blur-sm hidden">
+            <div class="bg-slate-800 border border-slate-600 p-8 rounded-2xl shadow-2xl max-w-md w-full text-center relative">
+                <h2 class="text-3xl font-bold text-white mb-2">選擇遊戲模式</h2>
+                <div class="text-slate-400 mb-8 text-sm">請選擇本局的訓練目標</div>
+                
+                <div class="space-y-4">
+                    <button onclick="window.selectMode('training')" class="w-full group btn-hardcoded btn-mode-training p-4 rounded-xl shadow-lg hover:shadow-blue-500/20 text-left transition transform hover:-translate-y-1">
+                        <div class="flex items-center gap-4">
+                            <div class="bg-white/20 p-3 rounded-full text-2xl w-12 h-12 flex items-center justify-center">
+                                <i class="fa-solid fa-dumbbell"></i>
+                            </div>
+                            <div>
+                                <div class="text-lg font-bold text-white">盤感訓練模式</div>
+                                <div class="text-xs text-blue-100 opacity-90 font-normal mt-1">無壓力練習，直到歷史數據跑完。</div>
+                            </div>
+                        </div>
+                    </button>
+
+                    <button onclick="window.selectMode('challenge')" class="w-full group btn-hardcoded btn-mode-challenge p-4 rounded-xl shadow-lg hover:shadow-yellow-500/20 text-left transition transform hover:-translate-y-1">
+                        <div class="flex items-center gap-4">
+                            <div class="bg-white/20 p-3 rounded-full text-2xl w-12 h-12 flex items-center justify-center">
+                                <i class="fa-solid fa-trophy"></i>
+                            </div>
+                            <div>
+                                <div class="text-lg font-bold text-white">資金挑戰模式</div>
+                                <div class="text-xs text-yellow-100 opacity-90 font-normal mt-1">
+                                    <ul class="list-disc pl-3 space-y-0.5">
+                                        <li>目標：50次操作內資產翻倍 (200萬)</li>
+                                        <li>失敗：資產腰斬 (<50萬) 或次數用盡</li>
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+                    </button>
+                </div>
+                
+                <div class="mt-6 text-xs text-slate-500">
+                    目前股票：<span id="modalStockName" class="text-slate-300">--</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- AI Analysis Modal -->
+        <div id="aiModal" class="absolute inset-0 bg-slate-900/90 z-[200] hidden flex items-center justify-center p-4 backdrop-blur-sm">
+            <div class="bg-slate-800 border border-blue-500/30 rounded-xl shadow-2xl max-w-2xl w-full max-h-[80vh] flex flex-col overflow-hidden animate-fade-in">
+                <div class="bg-gradient-to-r from-blue-900 to-slate-800 p-4 border-b border-slate-700 flex justify-between items-center">
+                    <h3 class="text-lg font-bold text-white flex items-center gap-2">
+                        <i class="fa-solid fa-robot text-blue-400"></i> Gemini AI 盤勢分析
+                    </h3>
+                    <button onclick="window.closeAIModal()" class="text-slate-400 hover:text-white">
+                        <i class="fa-solid fa-xmark text-xl"></i>
+                    </button>
+                </div>
+                <div class="p-6 overflow-y-auto text-slate-300 leading-relaxed prose prose-invert max-w-none" id="aiContent"></div>
+                <div class="p-4 bg-slate-850 border-t border-slate-700 text-right">
+                    <button onclick="window.closeAIModal()" class="bg-blue-600 hover:bg-blue-500 text-white px-4 py-2 rounded-lg text-sm font-bold transition">
+                        收到，繼續看盤
+                    </button>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <!-- Control Panel -->
+    <footer class="bg-slate-800 border-t border-slate-700 p-2 shrink-0 relative" style="z-index: 1000;">
+        <div class="max-w-4xl mx-auto grid grid-cols-4 gap-2">
+            <button onclick="window.safeAskAIAnalysis()" class="btn-hardcoded btn-game-ai py-2 rounded-lg shadow-lg flex flex-col items-center justify-center group relative overflow-hidden">
+                <span class="text-base relative z-10"><i class="fa-solid fa-wand-magic-sparkles mr-1"></i> AI 分析</span>
+                <span class="text-[10px] opacity-75 relative z-10 font-normal">Gemini 助攻</span>
+            </button>
+
+            <button onclick="window.safePlayerAction('long')" class="btn-hardcoded btn-game-long py-2 rounded-lg shadow-lg flex flex-col items-center justify-center group">
+                <span class="text-base">做多</span>
+                <span class="text-[10px] opacity-75 font-normal">看漲買進</span>
+            </button>
+            
+            <button onclick="window.safePlayerAction('pass')" class="btn-hardcoded btn-game-pass py-2 rounded-lg shadow-lg flex flex-col items-center justify-center group">
+                <span class="text-base">觀望</span>
+                <span class="text-[10px] opacity-75 font-normal">空手等待</span>
+            </button>
+
+            <button onclick="window.safePlayerAction('short')" class="btn-hardcoded btn-game-short py-2 rounded-lg shadow-lg flex flex-col items-center justify-center group">
+                <span class="text-base">放空</span>
+                <span class="text-[10px] opacity-75 font-normal">看跌賣出</span>
+            </button>
+        </div>
+        <div class="text-center mt-1 text-[10px] text-slate-500">
+            * 台股規則：紅色為漲，綠色為跌。 | 資料來源：FinMind
+        </div>
+    </footer>
+
+    <!-- Game Over Modal -->
+    <div id="gameOverModal" class="fixed inset-0 bg-black bg-opacity-80 z-[300] hidden flex items-center justify-center backdrop-blur-sm">
+        <div class="bg-slate-800 border border-slate-600 p-8 rounded-2xl shadow-2xl max-w-sm w-full text-center relative">
+            <h2 class="text-3xl font-bold text-white mb-2" id="gameOverTitle">訓練結束</h2>
+            <div class="text-slate-400 mb-6" id="gameOverMsg">這檔股票的走勢已經跑完了</div>
+            
+            <div class="bg-slate-900 rounded-lg p-6 mb-4">
+                <div class="text-sm text-slate-400 mb-1">最終資產</div>
+                <div class="text-3xl font-mono font-bold text-yellow-400 mb-4" id="finalAssets">NT$ 0</div>
+                <div class="flex justify-between border-t border-slate-700 pt-4">
+                    <div><div class="text-xs text-slate-500">總報酬率</div><div class="font-bold text-lg" id="finalRoi">0%</div></div>
+                    <div><div class="text-xs text-slate-500">大盤表現</div><div class="font-bold text-lg" id="marketRoi">0%</div></div>
+                </div>
+            </div>
+
+            <!-- AI Report Area -->
+            <div id="aiReportArea" class="hidden bg-purple-900/30 border border-purple-500/30 rounded-lg p-3 mb-4 text-left text-sm text-purple-200 max-h-32 overflow-y-auto">
+                <div class="flex items-center gap-2 mb-1 text-purple-400 font-bold"><i class="fa-solid fa-robot"></i> Gemini 戰報：</div>
+                <div id="aiReportContent" class="opacity-90">載入中...</div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3">
+                <button onclick="window.safeResetGame()" class="bg-slate-600 hover:bg-slate-500 text-white font-bold py-3 rounded-xl shadow-lg transition text-sm cursor-pointer">再來一局</button>
+                <button onclick="window.safeResetGame(true)" class="bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 rounded-xl shadow-lg transition text-sm cursor-pointer">換一檔股票 <i class="fa-solid fa-arrow-right ml-1"></i></button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global Error Handler
+        window.onerror = function(message, source, lineno, colno, error) {
+            console.error("Global Error:", message);
+            const loading = document.getElementById('loadingScreen');
+            if(loading) loading.classList.add('hidden');
+            if (message.includes("is not defined") || message.includes("Plotly")) {
+               alert("系統錯誤: " + message + "\n請檢查網路連線是否正常 (CDN 載入失敗)");
+            }
+        };
+
+        // --- Configuration ---
+        const apiKey = "AIzaSyBt_XExAVN1OFi3DNysu7TbU_Jy1PgmwOE"; 
+        // CLEANED TOKEN
+        const finMindToken = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJkYXRlIjoiMjAyNS0xMS0yNyAwMjo0MDowMyIsInVzZXJfaWQiOiJIeW1hbiIsImlwIjoiMzYuMjI4LjcxLjE2MyJ9.LlT7F6w-eRe1_pKlIpkvNq3DIHzs8VCGa9oAIIQVPJ4".trim();
+        
+        const CONFIG = {
+            initialCapital: 1000000,
+            gameLength: 250,
+            historyBuffer: 200,
+            visibleDays: 60,
+            transactionCost: 0.001425 * 0.6,
+            challengeTarget: 2000000, // 200萬
+            challengeMin: 500000, // 50萬
+            challengeMoves: 50
+        };
+
+        let state = {
+            data: [],
+            tempFullData: [], // Store full data for slider
+            currentIndex: 0, 
+            capital: 0,
+            streak: 0,
+            stockName: "",
+            isRealData: false,
+            isBankrupt: false,
+            gameMode: 'training', 
+            movesMade: 0,
+            challengeWon: false,
+            // Indicators
+            ma5: [], ma12: [], ma20: [], ma200: [],
+            bb: { upper: [], lower: [], middle: [] },
+            sar: [],
+            kdj: { K: [], D: [], J: [] },
+            macd: { dif: [], dea: [], macdBar: [] },
+            dmi: { PDI: [], MDI: [], ADX: [] }
+        };
+
+        // --- Utility Functions (Moved Up) ---
+        function showLoading(text, isOverlay = false) {
+            const loader = document.getElementById('loadingScreen');
+            if (loader) {
+                document.getElementById('loadingText').innerText = text;
+                loader.classList.remove('hidden');
+                if(isOverlay) {
+                    loader.style.backgroundColor = "rgba(15, 23, 42, 0.7)"; 
+                } else {
+                    loader.style.backgroundColor = "rgba(15, 23, 42, 0.9)";
+                }
+            }
+        }
+        
+        function hideLoading() {
+            const loader = document.getElementById('loadingScreen');
+            if (loader) loader.classList.add('hidden');
+        }
+
+        // --- Wrappers for Safety ---
+        function safeLoadRealData() {
+            if(typeof loadRealData === 'function') loadRealData();
+            else alert("系統正在初始化中，請稍後再試。");
+        }
+        function safeResetGame(force) {
+            if(typeof resetGame === 'function') resetGame(force);
+        }
+        function safePlayerAction(type) {
+            if(typeof playerAction === 'function') playerAction(type);
+        }
+        function safeAskAIAnalysis() {
+            if(typeof askAIAnalysis === 'function') askAIAnalysis();
+        }
+        function confirmDateSelection() {
+            const slider = document.getElementById('startDateSlider');
+            const startIndex = parseInt(slider.value);
+            const requiredLength = CONFIG.historyBuffer + CONFIG.gameLength;
+            
+            // Slice the actual game data from the full dataset
+            state.data = state.tempFullData.slice(startIndex, startIndex + requiredLength);
+            
+            // Hide modal and proceed to mode selection
+            document.getElementById('dateSelectModal').classList.add('hidden');
+            showModeSelector();
+        }
+        
+        function updateDateLabel() {
+            const slider = document.getElementById('startDateSlider');
+            const index = parseInt(slider.value);
+            if (!state.tempFullData || !state.tempFullData[index]) return;
+            
+            const startItem = state.tempFullData[index];
+            const endItemIndex = Math.min(index + CONFIG.gameLength, state.tempFullData.length - 1);
+            const endItem = state.tempFullData[endItemIndex];
+            
+            document.getElementById('previewStartDate').innerText = startItem.date;
+            document.getElementById('previewEndDate').innerText = endItem.date;
+        }
+
+        // --- API & Data Logic ---
+        async function fetchFinMindData(stockId) {
+            const startDate = '2019-01-01'; 
+            let url = `https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=${stockId}&start_date=${startDate}`;
+            if (finMindToken) url += `&token=${finMindToken}`;
+
+            try {
+                const response = await fetch(url);
+                if (!response.ok) return { error: `HTTP ${response.status} - 可能是 Token 錯誤或請求頻繁` };
+                const json = await response.json();
+                
+                if (json.msg === "success" && json.data.length > 200) {
+                    return { success: true, data: json.data.map(d => ({
+                        date: d.date,
+                        open: d.open,
+                        high: d.max,
+                        low: d.min,
+                        close: d.close,
+                        volume: d.Trading_Volume
+                    }))};
+                } else {
+                    return { error: "資料不足或無效 (msg: " + json.msg + ")" };
+                }
+            } catch (error) {
+                return { error: "網路連線錯誤 (請檢查 CORS 或網路)" };
+            }
+        }
+
+        async function loadRealData() {
+            const stockId = document.getElementById('stockSymbolInput').value.trim();
+            if(!stockId) { alert("請輸入股票代號"); return; }
+
+            showLoading("正在載入真實數據...");
+
+            try {
+                const result = await fetchFinMindData(stockId);
+                if (result.success) {
+                    const realData = result.data;
+                    const requiredLength = CONFIG.historyBuffer + CONFIG.gameLength;
+                    
+                    if (realData.length < requiredLength) {
+                        alert(`資料不足 (${realData.length}天 < ${requiredLength}天)，請換一檔熱門股。`);
+                        if (!state.isRealData) initGame(true);
+                    } else {
+                        // Store full data temporarily
+                        state.tempFullData = realData;
+                        state.stockName = `${stockId} (真實歷史)`;
+                        state.isRealData = true;
+                        
+                        // Setup Slider
+                        const slider = document.getElementById('startDateSlider');
+                        const maxStart = realData.length - requiredLength;
+                        slider.min = 0;
+                        slider.max = maxStart;
+                        slider.value = Math.floor(Math.random() * maxStart); // Default random start
+                        
+                        // Set labels
+                        document.getElementById('dateRangeMin').innerText = realData[0].date;
+                        document.getElementById('dateRangeMax').innerText = realData[maxStart].date;
+                        updateDateLabel();
+                        
+                        // Show Date Selection Modal
+                        document.getElementById('dateSelectModal').classList.remove('hidden');
+                        document.getElementById('gameOverModal').classList.add('hidden');
+                        document.getElementById('modeSelectModal').classList.add('hidden');
+                    }
+                } else {
+                    alert(`載入失敗：${result.error}\n將切換回模擬數據。`);
+                    if (!state.isRealData) initGame(true); 
+                    else initGame(true); 
+                }
+            } catch(e) {
+                console.error(e);
+                alert("發生嚴重錯誤: " + e.message);
+                initGame(true);
+            } finally {
+                hideLoading();
+            }
+        }
+
+        function generateStockData() {
+            const days = CONFIG.gameLength + CONFIG.historyBuffer;
+            const data = [];
+            let price = Math.floor(Math.random() * 400) + 100;
+            const names = ["模擬-台積電", "模擬-聯發科", "模擬-長榮", "模擬-智原"];
+            const stockName = names[Math.floor(Math.random() * names.length)];
+            let date = new Date('2023-01-01');
+
+            for (let i = 0; i < days; i++) {
+                const change = (Math.random() - 0.5) * 0.04;
+                const close = price * (1 + change);
+                const high = Math.max(price, close) * (1 + Math.random() * 0.01);
+                const low = Math.min(price, close) * (1 - Math.random() * 0.01);
+                const vol = Math.floor(Math.random() * 50000) + 5000;
+
+                const dateStr = date.toISOString().split('T')[0];
+                date.setDate(date.getDate() + 1);
+                if(date.getDay()===0 || date.getDay()===6) date.setDate(date.getDate()+1);
+
+                data.push({
+                    date: dateStr,
+                    open: parseFloat(price.toFixed(2)),
+                    high: parseFloat(high.toFixed(2)),
+                    low: parseFloat(low.toFixed(2)),
+                    close: parseFloat(close.toFixed(2)),
+                    volume: vol
+                });
+                price = close;
+            }
+            return { data, stockName };
+        }
+
+        // --- Indicators ---
+        function calculateEMA(data, window) {
+            const k = 2 / (window + 1);
+            let emaArr = [data[0]];
+            for (let i = 1; i < data.length; i++) emaArr.push(data[i] * k + emaArr[i - 1] * (1 - k));
+            return emaArr;
+        }
+        function calculateSMA(data, window) {
+            let sma = [];
+            for (let i = 0; i < data.length; i++) {
+                if (i < window - 1) { sma.push(NaN); continue; }
+                let sum = 0;
+                for (let j = 0; j < window; j++) sum += data[i - j];
+                sma.push(sum / window);
+            }
+            return sma;
+        }
+        function calculateBollingerBands(data, window = 12, multiplier = 2) {
+            const closes = data.map(d => d.close);
+            const sma = calculateSMA(closes, window);
+            const upper = [], lower = [];
+            for (let i = 0; i < data.length; i++) {
+                if (i < window - 1) { upper.push(NaN); lower.push(NaN); continue; }
+                let sumSqDiff = 0;
+                for (let j = 0; j < window; j++) sumSqDiff += Math.pow(closes[i - j] - sma[i], 2);
+                const stdDev = Math.sqrt(sumSqDiff / window);
+                upper.push(sma[i] + multiplier * stdDev);
+                lower.push(sma[i] - multiplier * stdDev);
+            }
+            return { upper, lower, middle: sma };
+        }
+        function calculateSAR(data, startAccel = 0.02, maxAccel = 0.2) {
+            let sar = [];
+            let isRising = true;
+            let ep = data[0].high;
+            let af = startAccel;
+            sar[0] = data[0].low;
+            for(let i=1; i<data.length; i++) {
+                let prevSar = sar[i-1];
+                let curSar = prevSar + af * (ep - prevSar);
+                let curLow = data[i].low, curHigh = data[i].high;
+                let prevLow = data[i-1].low, prevHigh = data[i-1].high;
+
+                if (isRising) {
+                    if (curLow <= curSar) { isRising = false; curSar = ep; ep = curLow; af = startAccel; }
+                    else {
+                        if (curSar > prevLow) curSar = prevLow;
+                        if (i > 1 && curSar > data[i-2].low) curSar = data[i-2].low;
+                        if (curHigh > ep) { ep = curHigh; af = Math.min(af + startAccel, maxAccel); }
+                    }
+                } else {
+                    if (curHigh >= curSar) { isRising = true; curSar = ep; ep = curHigh; af = startAccel; }
+                    else {
+                        if (curSar < prevHigh) curSar = prevHigh;
+                        if (i > 1 && curSar < data[i-2].high) curSar = data[i-2].high;
+                        if (curLow < ep) { ep = curLow; af = Math.min(af + startAccel, maxAccel); }
+                    }
+                }
+                sar.push(curSar);
+            }
+            return sar;
+        }
+        function calculateKDJ(data, period = 18) {
+            let K = [], D = [], J = [];
+            let kVal = 50, dVal = 50;
+            for(let i=0; i<data.length; i++) {
+                if(i < period - 1) { K.push(50); D.push(50); J.push(50); continue; }
+                let highest = -Infinity, lowest = Infinity;
+                for(let j=0; j<period; j++) {
+                    highest = Math.max(highest, data[i-j].high);
+                    lowest = Math.min(lowest, data[i-j].low);
+                }
+                let rsv = 50;
+                if(highest !== lowest) rsv = ((data[i].close - lowest) / (highest - lowest)) * 100;
+                kVal = (2/3) * kVal + (1/3) * rsv;
+                dVal = (2/3) * dVal + (1/3) * kVal;
+                K.push(kVal); D.push(dVal); J.push(3 * kVal - 2 * dVal);
+            }
+            return { K, D, J };
+        }
+        function calculateMACD(closeData) {
+            const ema12 = calculateEMA(closeData, 12);
+            const ema26 = calculateEMA(closeData, 26);
+            const dif = ema12.map((v, i) => v - ema26[i]);
+            const dea = calculateEMA(dif, 9);
+            const macdBar = dif.map((v, i) => (v - dea[i]) * 2);
+            return { dif, dea, macdBar };
+        }
+        function calculateDMI(data) {
+            const period = 14;
+            let PDI=[], MDI=[], ADX=[];
+            let trArr=[], pdmArr=[], mdmArr=[];
+            for(let i=1; i<data.length; i++) {
+                const highDiff = data[i].high - data[i-1].high;
+                const lowDiff = data[i-1].low - data[i].low;
+                const tr = Math.max(data[i].high - data[i].low, Math.abs(data[i].high - data[i-1].close), Math.abs(data[i].low - data[i-1].close));
+                let pdm = (highDiff > lowDiff && highDiff > 0) ? highDiff : 0;
+                let mdm = (lowDiff > highDiff && lowDiff > 0) ? lowDiff : 0;
+                trArr.push(tr); pdmArr.push(pdm); mdmArr.push(mdm);
+            }
+            trArr.unshift(0); pdmArr.unshift(0); mdmArr.unshift(0);
+            
+            let trSmooth=0, pdmSmooth=0, mdmSmooth=0;
+            for(let i=0; i<data.length; i++) {
+                if(i < period) {
+                    trSmooth+=trArr[i]; pdmSmooth+=pdmArr[i]; mdmSmooth+=mdmArr[i];
+                    PDI.push(NaN); MDI.push(NaN); ADX.push(NaN);
+                } else if (i === period) {
+                     PDI.push(100 * pdmSmooth / trSmooth); MDI.push(100 * mdmSmooth / trSmooth); ADX.push(NaN);
+                } else {
+                    trSmooth = trSmooth - (trSmooth/period) + trArr[i];
+                    pdmSmooth = pdmSmooth - (pdmSmooth/period) + pdmArr[i];
+                    mdmSmooth = mdmSmooth - (mdmSmooth/period) + mdmArr[i];
+                    const pdi = 100 * pdmSmooth / trSmooth;
+                    const mdi = 100 * mdmSmooth / trSmooth;
+                    PDI.push(pdi); MDI.push(mdi);
+                    const dx = (Math.abs(pdi - mdi) / (pdi + mdi)) * 100;
+                    if(ADX.length > 0 && !isNaN(ADX[ADX.length-1])) ADX.push((ADX[ADX.length-1] * (period-1) + dx) / period);
+                    else if (i === period * 2) ADX.push(dx);
+                    else ADX.push(NaN);
+                }
+            }
+            return { PDI, MDI, ADX };
+        }
+
+        // --- Gemini ---
+        async function callGeminiAPI(prompt) {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+            try {
+                const response = await fetch(url, {
+                    method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }] })
+                });
+                if (!response.ok) throw new Error("API Error");
+                const data = await response.json();
+                return data.candidates[0].content.parts[0].text;
+            } catch (error) { return "AI 連線失敗 (請檢查 Key 是否正確或有權限)"; }
+        }
+
+        async function askAIAnalysis() {
+            showLoading("AI 分析中...", true);
+            const i = state.currentIndex;
+            const currentData = state.data[i];
+            
+            const getVal = (arr, idx) => (arr && arr[idx] !== undefined && !isNaN(arr[idx])) ? arr[idx].toFixed(2) : "N/A";
+            const k = state.kdj.K[i] ? state.kdj.K[i].toFixed(2) : "50";
+            
+            const prompt = `分析這檔股票(Day ${i}): 價格${currentData.close}, MA5=${getVal(state.ma5, i)}, MA20=${getVal(state.ma20, i)}, KDJ_K=${k}。給出短線操作建議(繁體中文, 100字內)。`;
+
+            try {
+                const result = await callGeminiAPI(prompt);
+                document.getElementById('aiContent').innerHTML = marked.parse(result);
+                document.getElementById('aiModal').classList.remove('hidden');
+            } catch (e) { alert("AI 分析失敗"); } 
+            finally { hideLoading(); }
+        }
+
+        function closeAIModal() { document.getElementById('aiModal').classList.add('hidden'); }
+
+        async function generateAIReport() {
+            const reportArea = document.getElementById('aiReportArea');
+            reportArea.classList.remove('hidden');
+            document.getElementById('aiReportContent').innerHTML = '生成中...';
+            
+            const roi = ((state.capital - CONFIG.initialCapital) / CONFIG.initialCapital) * 100;
+            let context = `交易結束。模式: ${state.gameMode === 'challenge' ? '挑戰模式' : '訓練模式'}。最終資產${Math.round(state.capital)} (本金100萬)。`;
+            
+            if (state.gameMode === 'challenge') {
+                if (state.challengeWon) context += " 結果：挑戰成功！(達成200萬)";
+                else if (state.isBankrupt) context += " 結果：破產失敗。";
+                else context += " 結果：時間到未達標。";
+            } else {
+                if (state.isBankrupt) context += " 結果：破產。";
+                else context += ` ROI: ${roi.toFixed(2)}%。`;
+            }
+
+            const prompt = `${context} 請給交易員一句幽默犀利的短評(繁體中文, 50字內)。`;
+            const result = await callGeminiAPI(prompt);
+            document.getElementById('aiReportContent').innerHTML = marked.parse(result);
+        }
+
+        // --- Core ---
+        function initGame(forceSim = false) {
+            // This is just a helper to prepare data, does NOT start game immediately
+            const result = generateStockData();
+            state.data = result.data;
+            state.stockName = result.stockName;
+            state.isRealData = false;
+            
+            showModeSelector();
+        }
+
+        function showModeSelector() {
+            // Update UI in Modal
+            document.getElementById('modalStockName').innerText = state.stockName;
+            document.getElementById('modeSelectModal').classList.remove('hidden');
+            document.getElementById('gameOverModal').classList.add('hidden'); // Ensure Game Over is hidden
+        }
+
+        function selectMode(mode) {
+            state.gameMode = mode;
+            document.getElementById('modeSelectModal').classList.add('hidden');
+            
+            // Setup Badges and UI logic
+            const badge = document.getElementById('gameModeBadge');
+            if (mode === 'challenge') {
+                badge.innerText = "挑戰模式 (目標200萬)";
+                badge.className = "text-[10px] px-2 py-0.5 rounded bg-yellow-600 text-white border border-yellow-500 mt-0.5";
+                badge.classList.remove('hidden');
+            } else {
+                badge.innerText = "訓練模式";
+                badge.className = "text-[10px] px-2 py-0.5 rounded bg-blue-600 text-white border border-blue-500 mt-0.5";
+                badge.classList.remove('hidden');
+            }
+
+            startGameCommon();
+        }
+
+        function startGameCommon() {
+            document.getElementById('stockName').innerText = state.stockName;
+            const badge = document.getElementById('dataSourceBadge');
+            badge.innerText = state.isRealData ? "真實數據" : "模擬數據";
+            badge.className = state.isRealData ? "text-[10px] px-2 py-0.5 rounded bg-blue-900 text-blue-200 border border-blue-700 mt-0.5" : "text-[10px] px-2 py-0.5 rounded bg-slate-700 text-slate-400 border border-slate-600 mt-0.5";
+
+            const closes = state.data.map(d => d.close);
+            state.ma5 = calculateSMA(closes, 5);
+            state.ma12 = calculateSMA(closes, 12);
+            state.ma20 = calculateSMA(closes, 20);
+            state.ma200 = calculateSMA(closes, 200);
+            state.bb = calculateBollingerBands(state.data, 12, 2);
+            state.sar = calculateSAR(state.data, 0.02, 0.2);
+            state.kdj = calculateKDJ(state.data, 18);
+            state.macd = calculateMACD(closes);
+            state.dmi = calculateDMI(state.data);
+            
+            state.currentIndex = CONFIG.historyBuffer;
+            state.capital = CONFIG.initialCapital;
+            state.streak = 0;
+            state.movesMade = 0;
+            state.isBankrupt = false;
+            state.challengeWon = false;
+
+            document.getElementById('gameOverModal').classList.add('hidden');
+            document.getElementById('aiReportArea').classList.add('hidden');
+            document.getElementById('chartPlaceholder').classList.add('hidden'); // Hide placeholder
+            updateUI();
+            drawChart();
+        }
+
+        function playerAction(action) {
+            if (state.currentIndex >= state.data.length - 1 || state.isBankrupt || state.challengeWon) { endGame(); return; }
+
+            const current = state.data[state.currentIndex];
+            const next = state.data[state.currentIndex + 1];
+            const pctChange = (next.close - current.close) / current.close;
+            
+            let leverage = parseFloat(document.getElementById('leverageInput').value);
+            if(isNaN(leverage) || leverage < 1) leverage = 1;
+            
+            let profitPct = 0;
+            if (action === 'long') profitPct = pctChange * leverage;
+            else if (action === 'short') profitPct = -pctChange * leverage;
+
+            // Update State
+            state.capital *= (1 + profitPct);
+            state.movesMade++;
+
+            if(action !== 'pass') {
+                if (profitPct > 0) state.streak = state.streak > 0 ? state.streak + 1 : 1;
+                else if (profitPct < 0) state.streak = state.streak < 0 ? state.streak - 1 : -1;
+            }
+
+            // Challenge Mode Logic Checks
+            if (state.gameMode === 'challenge') {
+                if (state.capital >= CONFIG.challengeTarget) {
+                    state.challengeWon = true;
+                    showFeedback(profitPct, action, leverage);
+                    setTimeout(endGame, 1000);
+                    return;
+                }
+                if (state.capital <= CONFIG.challengeMin) {
+                    state.capital = state.capital < 0 ? 0 : state.capital; // Ensure not neg
+                    state.isBankrupt = true; // Treated as failure
+                    showFeedback(profitPct, action, leverage);
+                    setTimeout(endGame, 1000);
+                    return;
+                }
+                if (state.movesMade >= CONFIG.challengeMoves) {
+                    // Out of moves
+                    showFeedback(profitPct, action, leverage);
+                    setTimeout(endGame, 1000);
+                    return;
+                }
+            } else {
+                // Normal Mode Logic
+                if (state.capital <= 0) {
+                    state.capital = 0;
+                    state.isBankrupt = true;
+                    showFeedback(profitPct, action, leverage);
+                    setTimeout(endGame, 1000);
+                    return;
+                }
+            }
+
+            showFeedback(profitPct, action, leverage);
+            state.currentIndex++;
+            updateUI();
+            drawChart();
+
+            if (state.currentIndex >= state.data.length - 1) endGame();
+        }
+
+        function showFeedback(pct, action, lev) {
+            const overlay = document.getElementById('feedbackOverlay');
+            const text = document.getElementById('feedbackText');
+            const sub = document.getElementById('leverageFeedbackText');
+            overlay.classList.remove('hidden');
+            
+            if (action === 'pass') {
+                text.innerText = "PASS"; text.className = "text-4xl font-black text-slate-400"; sub.innerText="";
+            } else {
+                sub.innerText = lev > 1 ? `(x${lev})` : "";
+                if(state.isBankrupt) {
+                    text.innerText = "失敗!"; text.className = "text-6xl font-black text-slate-500";
+                } else if(state.challengeWon) {
+                    text.innerText = "達標!"; text.className = "text-6xl font-black text-yellow-400 drop-shadow-[0_0_15px_rgba(250,204,21,0.8)]";
+                } else if(pct > 0) {
+                    text.innerText = `+${(pct*100).toFixed(2)}%`; text.className = "text-6xl font-black text-red-500";
+                } else if(pct < 0) {
+                    text.innerText = `${(pct*100).toFixed(2)}%`; text.className = "text-6xl font-black text-green-500";
+                } else {
+                    text.innerText = "0.00%"; text.className = "text-6xl font-black text-slate-300";
+                }
+            }
+            setTimeout(() => overlay.classList.add('hidden'), 800);
+        }
+
+        function updateUI() {
+            document.getElementById('totalAssets').innerText = Math.round(state.capital).toLocaleString();
+            
+            // Dynamic Label logic based on mode
+            if (state.gameMode === 'challenge') {
+                const targetDiff = CONFIG.challengeTarget - state.capital;
+                const roiLabel = document.getElementById('roiLabel');
+                const roiEl = document.getElementById('roi');
+                
+                roiLabel.innerText = "距離目標";
+                if(targetDiff > 0) {
+                    roiEl.innerText = `-${Math.round(targetDiff/10000)}萬`;
+                    roiEl.className = "font-mono font-bold text-yellow-400 text-sm md:text-base";
+                } else {
+                    roiEl.innerText = "達成!";
+                    roiEl.className = "font-mono font-bold text-green-400 text-sm md:text-base";
+                }
+
+                document.getElementById('counterLabel').innerText = "剩餘步數";
+                const movesLeft = CONFIG.challengeMoves - state.movesMade;
+                document.getElementById('daysLeft').innerText = Math.max(0, movesLeft);
+            } else {
+                // Training Mode UI
+                document.getElementById('roiLabel').innerText = "報酬率";
+                const roi = ((state.capital - CONFIG.initialCapital) / CONFIG.initialCapital) * 100;
+                const roiEl = document.getElementById('roi');
+                roiEl.innerText = (roi > 0 ? '+' : '') + roi.toFixed(2) + '%';
+                roiEl.className = "font-mono font-bold text-sm md:text-base " + (roi > 0 ? 'text-red-500' : (roi < 0 ? 'text-green-500' : 'text-white'));
+
+                document.getElementById('counterLabel').innerText = "剩餘天數";
+                document.getElementById('daysLeft').innerText = Math.max(0, state.data.length - 1 - state.currentIndex);
+            }
+            
+            const sEl = document.getElementById('streakDisplay');
+            if(state.streak > 0) { sEl.innerText = "連勝 " + state.streak; sEl.className = "font-mono font-bold text-red-500 text-sm md:text-base"; }
+            else if(state.streak < 0) { sEl.innerText = "連敗 " + Math.abs(state.streak); sEl.className = "font-mono font-bold text-green-500 text-sm md:text-base"; }
+            else { sEl.innerText = "--"; sEl.className = "font-mono font-bold text-slate-400 text-sm md:text-base"; }
+        }
+
+        function endGame() {
+            document.getElementById('gameOverModal').classList.remove('hidden');
+            const title = document.getElementById('gameOverTitle');
+            const msg = document.getElementById('gameOverMsg');
+
+            if (state.gameMode === 'challenge') {
+                if (state.challengeWon) {
+                    title.innerText = "挑戰成功！🏆";
+                    title.className = "text-3xl font-bold text-yellow-400 mb-2";
+                    msg.innerText = `恭喜！在 ${state.movesMade} 步內達成目標。`;
+                } else if (state.isBankrupt) {
+                    title.innerText = "挑戰失敗 💀";
+                    title.className = "text-3xl font-bold text-slate-400 mb-2";
+                    msg.innerText = "資產跌破停損點 (50萬)。";
+                } else {
+                    title.innerText = "時間到 ⏱️";
+                    title.className = "text-3xl font-bold text-white mb-2";
+                    msg.innerText = "步數用盡，未達成 200 萬目標。";
+                }
+            } else {
+                if(state.isBankrupt) {
+                    title.innerText = "破產結束";
+                    title.className = "text-3xl font-bold text-slate-400 mb-2";
+                    msg.innerText = "槓桿開太大，本金賠光了！";
+                } else {
+                    title.innerText = "訓練結束";
+                    title.className = "text-3xl font-bold text-white mb-2";
+                    msg.innerText = "這檔股票的走勢已經跑完了";
+                }
+            }
+
+            document.getElementById('finalAssets').innerText = 'NT$ ' + Math.round(state.capital).toLocaleString();
+            
+            const roi = ((state.capital - CONFIG.initialCapital) / CONFIG.initialCapital) * 100;
+            document.getElementById('finalRoi').innerText = (roi > 0 ? '+' : '') + roi.toFixed(2) + '%';
+            
+            const startP = state.data[CONFIG.historyBuffer].close;
+            const endP = state.data[state.currentIndex].close;
+            const mRoi = ((endP - startP)/startP)*100;
+            document.getElementById('marketRoi').innerText = (mRoi > 0 ? '+' : '') + mRoi.toFixed(2) + '%';
+            
+            generateAIReport();
+        }
+
+        function resetGame(force = false) {
+            if(force && state.isRealData) loadRealData(); // Triggers reload -> data loaded -> showModeSelector
+            else if (state.isRealData) showModeSelector(); // Just re-show selector for same data? No, usually reset means restart. 
+            // Better logic: Reset means new game loop.
+            // If real data, maybe we want to keep data but pick mode? 
+            // Let's just reload data slice to keep it simple and fresh.
+            else initGame();
+        }
+
+        // Draw Chart Function - Re-added
+        function drawChart() {
+            const i = state.currentIndex;
+            const start = Math.max(0, i - 100);
+            const data = state.data.slice(start, i + 1);
+            const dates = data.map(d => d.date);
+
+            // 1. Candlestick
+            const traceCandle = {
+                x: dates, close: data.map(d => d.close),
+                decreasing: {line: {color: '#22c55e'}}, increasing: {line: {color: '#ef4444'}},
+                high: data.map(d => d.high), low: data.map(d => d.low), open: data.map(d => d.open),
+                type: 'candlestick', xaxis: 'x', yaxis: 'y', name: '價格'
+            };
+
+            // MAs
+            const traceMA5 = { x: dates, y: state.ma5.slice(start, i+1), type: 'scatter', mode: 'lines', line: {color: '#ffffff', width: 1}, name: 'MA5' };
+            const traceMA12 = { x: dates, y: state.ma12.slice(start, i+1), type: 'scatter', mode: 'lines', line: {color: '#06b6d4', width: 1}, name: 'MA12' };
+            const traceMA20 = { x: dates, y: state.ma20.slice(start, i+1), type: 'scatter', mode: 'lines', line: {color: '#facc15', width: 1}, name: 'MA20' };
+            const traceMA200 = { x: dates, y: state.ma200.slice(start, i+1), type: 'scatter', mode: 'lines', line: {color: '#a855f7', width: 2}, name: 'MA200' };
+
+            // Bollinger Bands
+            const traceBB_Upper = { x: dates, y: state.bb.upper.slice(start, i+1), type: 'scatter', mode: 'lines', line: {color: 'rgba(255, 255, 255, 0.4)', width: 1, dash: 'dot'}, name: 'BB Upper' };
+            const traceBB_Lower = { x: dates, y: state.bb.lower.slice(start, i+1), type: 'scatter', mode: 'lines', line: {color: 'rgba(255, 255, 255, 0.4)', width: 1, dash: 'dot'}, name: 'BB Lower' };
+
+            // SAR
+            const traceSAR = { x: dates, y: state.sar.slice(start, i+1), type: 'scatter', mode: 'markers', marker: {color: '#38bdf8', size: 3}, name: 'SAR' };
+
+            // 2. Volume
+            const volColors = data.map((d, idx) => (idx===0 || d.close >= data[idx-1].close) ? '#ef4444' : '#22c55e');
+            const traceVol = { x: dates, y: data.map(d => d.volume), type: 'bar', marker: { color: volColors }, xaxis: 'x', yaxis: 'y2', name: '成交量' };
+
+            // 3. MACD
+            const traceMACD_Diff = { x: dates, y: state.macd.dif.slice(start, i+1), type: 'scatter', mode: 'lines', line: {color: '#fbbf24', width: 1}, xaxis: 'x', yaxis: 'y3', name: 'DIF' };
+            const traceMACD_Dea = { x: dates, y: state.macd.dea.slice(start, i+1), type: 'scatter', mode: 'lines', line: {color: '#38bdf8', width: 1}, xaxis: 'x', yaxis: 'y3', name: 'DEA' };
+            const traceMACD_Bar = { x: dates, y: state.macd.macdBar.slice(start, i+1), type: 'bar', marker: { color: state.macd.macdBar.slice(start, i+1).map(v => v>=0?'#ef4444':'#22c55e') }, xaxis: 'x', yaxis: 'y3', name: 'MACD' };
+
+            // 4. KDJ
+            const traceK = { x: dates, y: state.kdj.K.slice(start, i+1), type: 'scatter', mode: 'lines', line: {color: '#f59e0b', width: 1}, xaxis: 'x', yaxis: 'y4', name: 'K' };
+            const traceD = { x: dates, y: state.kdj.D.slice(start, i+1), type: 'scatter', mode: 'lines', line: {color: '#a855f7', width: 1}, xaxis: 'x', yaxis: 'y4', name: 'D' };
+            const traceJ = { x: dates, y: state.kdj.J.slice(start, i+1), type: 'scatter', mode: 'lines', line: {color: '#ec4899', width: 1}, xaxis: 'x', yaxis: 'y4', name: 'J' };
+
+            // 5. DMI
+            const tracePDI = { x: dates, y: state.dmi.PDI.slice(start, i+1), type: 'scatter', mode: 'lines', line: {color: '#ef4444', width: 1}, xaxis: 'x', yaxis: 'y5', name: '+DI' };
+            const traceMDI = { x: dates, y: state.dmi.MDI.slice(start, i+1), type: 'scatter', mode: 'lines', line: {color: '#22c55e', width: 1}, xaxis: 'x', yaxis: 'y5', name: '-DI' };
+            const traceADX = { x: dates, y: state.dmi.ADX.slice(start, i+1), type: 'scatter', mode: 'lines', line: {color: '#fbbf24', width: 1.5}, xaxis: 'x', yaxis: 'y5', name: 'ADX' };
+
+            const layout = {
+                dragmode: 'pan', showlegend: false,
+                paper_bgcolor: '#0f172a', plot_bgcolor: '#0f172a',
+                font: { color: '#94a3b8' },
+                grid: { rows: 5, columns: 1, pattern: 'independent', roworder: 'top to bottom' },
+                xaxis: { showgrid: false, rangeslider: {visible: false}, type: 'category', tickfont: {size: 0}, anchor: 'y5', automargin: true },
+                yaxis: { domain: [0.55, 1], title: '股價', gridcolor: '#334155' },
+                yaxis2: { domain: [0.42, 0.52], title: '量', gridcolor: '#334155', showticklabels: false },
+                yaxis3: { domain: [0.28, 0.38], title: 'MACD', gridcolor: '#334155' },
+                yaxis4: { domain: [0.14, 0.24], title: 'KDJ', gridcolor: '#334155', range: [0, 100] },
+                yaxis5: { domain: [0.0, 0.10], title: 'DMI', gridcolor: '#334155' },
+                margin: { l: 50, r: 20, t: 30, b: 40 },
+                autosize: true
+            };
+
+            Plotly.newPlot('mainChart', [
+                traceCandle, traceMA5, traceMA12, traceMA20, traceMA200, 
+                traceBB_Upper, traceBB_Lower, traceSAR,
+                traceVol, traceMACD_Bar, traceMACD_Diff, traceMACD_Dea, traceK, traceD, traceJ, tracePDI, traceMDI, traceADX
+            ], layout, { responsive: true, displayModeBar: false });
+        }
+
+        // Expose functions to window
+        window.loadRealData = loadRealData;
+        window.resetGame = resetGame;
+        window.playerAction = playerAction;
+        window.askAIAnalysis = askAIAnalysis;
+        window.closeAIModal = closeAIModal;
+        window.selectMode = selectMode;
+        window.safeLoadRealData = safeLoadRealData;
+        window.safeResetGame = safeResetGame;
+        window.safePlayerAction = safePlayerAction;
+        window.safeAskAIAnalysis = safeAskAIAnalysis;
+        window.confirmDateSelection = confirmDateSelection;
+        window.updateDateLabel = updateDateLabel;
+
+        window.onload = function() { initGame(); };
+        window.onresize = function() { 
+            if(typeof Plotly !== 'undefined') Plotly.Plots.resize('mainChart'); 
+        };
+    </script>
+</body>
+</html>
